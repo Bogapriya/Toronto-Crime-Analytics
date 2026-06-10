@@ -81,14 +81,19 @@ def generate_premises_type_chart(df: pd.DataFrame) -> Dict[str, Any]:
     if len(df) == 0:
         return {"title": "Premises Type Distribution", "data": [], "chart_type": "bar"}
     
-    premises_data = df["PREMISES_TYPE"].value_counts().reset_index()
-    premises_data.columns = ["PREMISES_TYPE", "Count"]
+    # Check for both possible column names
+    premise_col = "PREMISE_TYPE" if "PREMISE_TYPE" in df.columns else "PREMISES_TYPE"
+    if premise_col not in df.columns:
+        return {"title": "Premises Type Distribution", "data": [], "chart_type": "bar"}
+    
+    premises_data = df[premise_col].value_counts().reset_index()
+    premises_data.columns = [premise_col, "Count"]
     
     return {
         "title": "Crime Distribution by Premises Type",
         "chart_type": "bar",
         "data": premises_data.to_dict("records"),
-        "x_axis": "PREMISES_TYPE",
+        "x_axis": premise_col,
         "y_axis": "Count"
     }
 
@@ -132,7 +137,9 @@ def apply_filters_to_data(
     
     # Apply premises type filter
     if filters.get("premises_types"):
-        filtered_df = filtered_df[filtered_df["PREMISES_TYPE"].isin(filters["premises_types"])]
+        premise_col = "PREMISE_TYPE" if "PREMISE_TYPE" in df.columns else "PREMISES_TYPE"
+        if premise_col in df.columns:
+            filtered_df = filtered_df[filtered_df[premise_col].isin(filters["premises_types"])]
     
     return filtered_df
 

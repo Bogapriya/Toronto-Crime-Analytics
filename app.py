@@ -9,6 +9,10 @@ import numpy as np
 import os
 from datetime import datetime, timedelta
 from typing import Dict, List, Any, Tuple
+import folium
+from streamlit_folium import st_folium
+import plotly.express as px
+import plotly.graph_objects as go
 
 # Import modules for US-10, US-11, US-12
 from dashboard_layout import create_sidebar_structure, validate_date_range, get_sidebar_filters
@@ -45,7 +49,7 @@ st.markdown("Interactive analysis and visualization of Toronto crime incidents")
 # ============================================================================
 # [US-10] SIDEBAR FILTERS - Dashboard Layout
 # ============================================================================
-def create_filters() -> Dict[str, Any]:
+def create_filters(df: pd.DataFrame) -> Dict[str, Any]:
     """
     [US-10]: Create sidebar filters for the dashboard.
     Implements date range, offense type, neighborhood, and premise filters.
@@ -58,7 +62,7 @@ def create_filters() -> Dict[str, Any]:
         with col1:
             start_date = st.date_input(
                 "Start Date",
-                value=datetime(2023, 1, 1),
+                value=datetime(2014, 1, 1),
                 help="Select start date for crime analysis"
             )
         with col2:
@@ -68,51 +72,24 @@ def create_filters() -> Dict[str, Any]:
                 help="Select end date for crime analysis"
             )
         
-        # Offense Type Filter
-        offense_options = [
-            "Assault",
-            "Theft",
-            "Robbery",
-            "Break and Enter",
-            "Motor Vehicle Theft",
-            "Homicide",
-            "Sexual Assault",
-            "Fraud",
-            "Mischief"
-        ]
+        # Offense Type Filter - Get from actual data
+        offense_options = sorted(df["OFFENCE"].dropna().unique().tolist())
         selected_offenses = st.multiselect(
             "Offense Types",
             offense_options,
-            default=offense_options[:3],
             help="Select one or more offense types"
         )
         
-        # Neighborhood Filter
-        neighborhoods = [
-            "Downtown Toronto",
-            "North York",
-            "Scarborough",
-            "Etobicoke",
-            "York",
-            "East York"
-        ]
+        # Neighborhood Filter - Get from actual data
+        neighborhoods = sorted(df["NEIGHBOURHOOD"].dropna().unique().tolist())
         selected_neighborhoods = st.multiselect(
             "Neighbourhoods",
             neighborhoods,
             help="Select neighborhoods to analyze"
         )
         
-        # Premise Type Filter
-        premises = [
-            "Apartment",
-            "House",
-            "Commercial",
-            "Street",
-            "Park",
-            "Parking Lot",
-            "Vehicle",
-            "Other"
-        ]
+        # Premise Type Filter - Get from actual data
+        premises = sorted(df["PREMISES_TYPE"].dropna().unique().tolist())
         selected_premises = st.multiselect(
             "Premise Types",
             premises,
@@ -145,29 +122,52 @@ def load_and_prepare_data() -> pd.DataFrame:
     try:
         # Try common file paths
         possible_paths = [
+            "Toronto_Crime_Indicators (1).csv",
+            "Toronto_Crime_Indicators.csv",
             "crime_data.csv",
             "toronto_crime_data.csv",
             "data.csv",
-            "../data/crime_data.csv"
         ]
         
+        df = None
         for path in possible_paths:
             if os.path.exists(path):
                 df = load_crime_data(path)
-                return df
+                break
         
-        # If no file found, create sample data for demonstration
-        st.warning("Crime data file not found. Using sample data for demonstration.")
-        sample_df = pd.DataFrame({
-            "OCC_DATE": pd.date_range("2023-01-01", periods=100, freq="D"),
-            "OCC_HOUR": np.random.randint(0, 24, 100),
-            "OFFENCE": np.random.choice(["Assault", "Theft", "Robbery"], 100),
-            "NEIGHBOURHOOD": np.random.choice(["Downtown", "North York", "Scarborough"], 100),
-            "PREMISE_TYPE": np.random.choice(["Apartment", "House", "Street"], 100),
-            "LATITUDE": np.random.uniform(43.6, 43.8, 100),
-            "LONGITUDE": np.random.uniform(-79.5, -79.0, 100),
+        if df is None:
+            st.error("Crime data file not found.")
+            return pd.DataFrame()
+        
+        # Standardize column names
+        df = df.rename(columns={
+            "LAT_WGS84": "LATITUDE",
+            "LONG_WGS84": "LONGITUDE",
+            "OCC_DATE": "OCC_DATE",
+            "OCC_HOUR": "OCC_HOUR",
+            "OFFENCE": "OFFENCE",
+            "PREMISES_TYPE": "PREMISES_TYPE",
+            "NEIGHBOURHOOD_158": "NEIGHBOURHOOD"
         })
-        return sample_df
+        
+        # Convert OCC_DATE to datetime
+        if "OCC_DATE" in df.columns:
+            df["OCC_DATE"] = pd.to_datetime(df["OCC_DATE"], errors="coerce")
+        
+        # Convert hour column
+        if "OCC_HOUR" in df.columns:
+            df["OCC_HOUR"] = pd.to_numeric(df["OCC_HOUR"], errors="coerce")
+        
+        # Convert coordinates
+        if "LATITUDE" in df.columns:
+            df["LATITUDE"] = pd.to_numeric(df["LATITUDE"], errors="coerce")
+        if "LONGITUDE" in df.columns:
+            df["LONGITUDE"] = pd.to_numeric(df["LONGITUDE"], errors="coerce")
+        
+        # Remove invalid coordinates
+        df = df.dropna(subset=["LATITUDE", "LONGITUDE"])
+        
+        return df
         
     except Exception as e:
         st.error(f"Error loading data: {str(e)}")
@@ -204,7 +204,8 @@ def apply_filters_to_data(
 # ============================================================================
 def display_charts(filtered_df: pd.DataFrame) -> None:
     """
-    [US-11]: Display dynamic charts that update based on filters.
+    [US-11]: Display dynamic interactive charts that update based on filters.
+    Implements multiple interactive chart types for comprehensive crime analysis.
     """
     st.header("📈 Crime Analytics")
     
@@ -213,44 +214,126 @@ def display_charts(filtered_df: pd.DataFrame) -> None:
         return
     
     # Create tabs for different visualizations
-    tab1, tab2, tab3 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5 = st.tabs([
         "By Hour",
         "By Offense",
-        "By Premise"
+        "By Premise",
+        "By Neighborhood",
+        "Timeline"
     ])
     
+    # [US-11 #120] - Prepare chart data structure
     with tab1:
         st.subheader("Crime Incidents by Hour of Day")
         hour_chart = generate_crime_by_hour_chart(filtered_df)
         if hour_chart.get("data"):
             chart_df = pd.DataFrame(hour_chart["data"])
-            st.bar_chart(
-                chart_df.set_index(hour_chart["x_axis"])[hour_chart["y_axis"]]
+            chart_df = chart_df.sort_values(hour_chart["x_axis"])
+            
+            # [US-11 #119] - Use Plotly for interactive visualization
+            fig = px.bar(
+                chart_df,
+                x=hour_chart["x_axis"],
+                y=hour_chart["y_axis"],
+                title="Crimes by Hour",
+                labels={hour_chart["y_axis"]: "Incident Count", hour_chart["x_axis"]: "Hour of Day"},
+                color=hour_chart["y_axis"],
+                color_continuous_scale="Viridis"
             )
+            fig.update_layout(hovermode="x unified", height=400)
+            st.plotly_chart(fig, use_container_width=True)
         else:
             st.info("No hourly data available")
     
+    # [US-11 #120] - Chart data structure for offenses
     with tab2:
         st.subheader("Crime Distribution by Offense Type")
         offense_chart = generate_offence_distribution_chart(filtered_df)
         if offense_chart.get("data"):
             chart_df = pd.DataFrame(offense_chart["data"])
-            st.bar_chart(
-                chart_df.set_index(offense_chart["x_axis"])[offense_chart["y_axis"]]
+            chart_df = chart_df.sort_values(offense_chart["y_axis"], ascending=True).tail(20)
+            
+            # Interactive horizontal bar chart
+            fig = px.bar(
+                chart_df,
+                y=offense_chart["x_axis"],
+                x=offense_chart["y_axis"],
+                title="Top 20 Offense Types",
+                labels={offense_chart["y_axis"]: "Incident Count"},
+                color=offense_chart["y_axis"],
+                color_continuous_scale="Blues",
+                orientation="h"
             )
+            fig.update_layout(height=500, hovermode="y unified")
+            st.plotly_chart(fig, use_container_width=True)
         else:
             st.info("No offense data available")
     
+    # [US-11 #120] - Chart data for premises
     with tab3:
         st.subheader("Crime Distribution by Premise Type")
         premise_chart = generate_premises_type_chart(filtered_df)
         if premise_chart.get("data"):
             chart_df = pd.DataFrame(premise_chart["data"])
-            st.bar_chart(
-                chart_df.set_index(premise_chart["x_axis"])[premise_chart["y_axis"]]
+            chart_df = chart_df.sort_values(premise_chart["y_axis"], ascending=True).tail(15)
+            
+            # Interactive horizontal bar chart
+            fig = px.bar(
+                chart_df,
+                y=premise_chart["x_axis"],
+                x=premise_chart["y_axis"],
+                title="Top 15 Premise Types",
+                labels={premise_chart["y_axis"]: "Incident Count"},
+                color=premise_chart["y_axis"],
+                color_continuous_scale="Greens",
+                orientation="h"
             )
+            fig.update_layout(height=450, hovermode="y unified")
+            st.plotly_chart(fig, use_container_width=True)
         else:
             st.info("No premise data available")
+    
+    # [US-11 #120] - Neighborhood chart
+    with tab4:
+        st.subheader("Crime Distribution by Neighborhood")
+        if "NEIGHBOURHOOD" in filtered_df.columns:
+            neighborhood_data = filtered_df["NEIGHBOURHOOD"].value_counts().reset_index()
+            neighborhood_data.columns = ["NEIGHBOURHOOD", "Count"]
+            neighborhood_data = neighborhood_data.head(15)
+            
+            fig = px.bar(
+                neighborhood_data,
+                x="Count",
+                y="NEIGHBOURHOOD",
+                title="Top 15 Neighborhoods by Incident Count",
+                color="Count",
+                color_continuous_scale="Reds",
+                orientation="h"
+            )
+            fig.update_layout(height=500, hovermode="y unified")
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.info("Neighborhood data not available")
+    
+    # [US-11 #120] - Timeline chart
+    with tab5:
+        st.subheader("Crime Incidents Over Time")
+        if "OCC_DATE" in filtered_df.columns:
+            timeline_data = filtered_df.groupby(filtered_df["OCC_DATE"].dt.date).size().reset_index()
+            timeline_data.columns = ["Date", "Count"]
+            
+            fig = px.line(
+                timeline_data,
+                x="Date",
+                y="Count",
+                title="Crime Incidents Over Time",
+                markers=True,
+                labels={"Count": "Incident Count"}
+            )
+            fig.update_layout(height=400, hovermode="x unified")
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.info("Date data not available")
 
 
 # ============================================================================
@@ -259,6 +342,7 @@ def display_charts(filtered_df: pd.DataFrame) -> None:
 def display_map(filtered_df: pd.DataFrame) -> None:
     """
     [US-12]: Display interactive map with crime hotspots.
+    Implements hotspot identification and visualization using Folium.
     """
     st.header("🗺️ Crime Hotspots Map")
     
@@ -266,12 +350,17 @@ def display_map(filtered_df: pd.DataFrame) -> None:
         st.warning("No data available for map. Please adjust filters.")
         return
     
-    # Create interactive map
-    map_config = create_interactive_map()
+    # [US-12 #123] - Identify location fields and validate coordinates
+    valid_coords = filtered_df.dropna(subset=["LATITUDE", "LONGITUDE"])
     
+    if valid_coords.empty:
+        st.warning("No valid coordinates in filtered data for hotspot visualization.")
+        return
+    
+    # [US-12 #122] - Review map requirements and setup
     # Calculate hotspots
     hotspots = calculate_hotspot_coordinates(
-        filtered_df,
+        valid_coords,
         radius=0.01  # ~1 km grid
     )
     
@@ -279,9 +368,7 @@ def display_map(filtered_df: pd.DataFrame) -> None:
         st.warning("No valid coordinates in filtered data for hotspot visualization.")
         return
     
-    # Add markers
-    markers = add_hotspot_markers(hotspots)
-    
+    # [US-12 #124] - Design hotspot visualization
     # Display map statistics
     col1, col2, col3, col4 = st.columns(4)
     with col1:
@@ -290,20 +377,60 @@ def display_map(filtered_df: pd.DataFrame) -> None:
         st.metric("Hotspots Identified", len(hotspots))
     with col3:
         max_count = hotspots["count"].max() if "count" in hotspots.columns else 0
-        st.metric("Highest Concentration", max_count)
+        st.metric("Highest Concentration", int(max_count))
     with col4:
         avg_count = hotspots["count"].mean() if "count" in hotspots.columns else 0
         st.metric("Avg Incidents/Hotspot", f"{avg_count:.1f}")
     
-    # Display data table
-    st.subheader("Top Crime Hotspots")
-    top_hotspots = hotspots.head(10)
-    st.dataframe(
-        top_hotspots[[col for col in ["LATITUDE", "LONGITUDE", "count"] if col in top_hotspots.columns]],
-        use_container_width=True
+    # [US-12 #125] - Select mapping library (Folium)
+    # Create Folium map
+    st.subheader("Interactive Hotspot Map")
+    m = folium.Map(
+        location=[43.6532, -79.3832],  # Toronto center
+        zoom_start=12,
+        tiles="OpenStreetMap"
     )
     
-    st.info("📌 Map visualization requires integration with Folium or Plotly for interactive rendering.")
+    # Add hotspot markers with color intensity based on incident count
+    max_incidents = hotspots["count"].max()
+    min_incidents = hotspots["count"].min()
+    
+    for idx, row in hotspots.iterrows():
+        # Normalize color intensity
+        intensity = (row["count"] - min_incidents) / (max_incidents - min_incidents) if max_incidents > min_incidents else 0.5
+        
+        # Color gradient from yellow (low) to red (high)
+        if intensity < 0.33:
+            color = "yellow"
+        elif intensity < 0.67:
+            color = "orange"
+        else:
+            color = "red"
+        
+        folium.CircleMarker(
+            location=[row["LATITUDE"], row["LONGITUDE"]],
+            radius=5 + intensity * 10,  # Scale radius by intensity
+            popup=f"Incidents: {int(row['count'])}",
+            tooltip=f"Lat: {row['LATITUDE']:.4f}, Lon: {row['LONGITUDE']:.4f}, Count: {int(row['count'])}",
+            color=color,
+            fill=True,
+            fillColor=color,
+            fillOpacity=0.7,
+            weight=2
+        ).add_to(m)
+    
+    # Display the map
+    st_folium(m, width=1200, height=600)
+    
+    # Display data table
+    st.subheader("Top Crime Hotspots")
+    top_hotspots = hotspots.head(15).copy()
+    top_hotspots = top_hotspots.rename(columns={"count": "Incident_Count"})
+    st.dataframe(
+        top_hotspots[[col for col in ["LATITUDE", "LONGITUDE", "Incident_Count"] if col in top_hotspots.columns]],
+        use_container_width=True,
+        hide_index=True
+    )
 
 
 # ============================================================================
@@ -320,7 +447,7 @@ def main():
         return
     
     # Create filters (US-10)
-    filters = create_filters()
+    filters = create_filters(df)
     
     # Apply filters to data
     filtered_df = apply_filters_to_data(df, filters)

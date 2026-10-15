@@ -30,6 +30,8 @@ from map_visualization import (
     validate_coordinates
 )
 from data_loader import load_crime_data
+from nsa_removal import remove_nsa_rows
+from crime_cleaner import remove_invalid_coordinates
 
 
 # ============================================================================
@@ -120,25 +122,31 @@ def create_filters(df: pd.DataFrame) -> Dict[str, Any]:
 def load_and_prepare_data() -> pd.DataFrame:
     """Load crime data with proper error handling."""
     try:
-        # Try common file paths
-        possible_paths = [
-            "Toronto_Crime_Indicators (1).csv",
+        # The CSV is not committed (see data/README.md); look in data/raw/
+        data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "raw")
+        possible_names = [
+            "Major_Crime_Indicators.csv",
             "Toronto_Crime_Indicators.csv",
-            "crime_data.csv",
-            "toronto_crime_data.csv",
-            "data.csv",
+            "Toronto_Crime_Indicators (1).csv",
         ]
-        
+
         df = None
-        for path in possible_paths:
+        for name in possible_names:
+            path = os.path.join(data_dir, name)
             if os.path.exists(path):
                 df = load_crime_data(path)
                 break
-        
+
         if df is None:
-            st.error("Crime data file not found.")
+            st.error("Crime data file not found. See data/README.md for download steps.")
             return pd.DataFrame()
-        
+
+        # [US-02] drop 'NSA' (not specified) placeholder rows
+        # [US-03] drop rows with 0,0 coordinates
+        df = remove_nsa_rows(df)
+        if {"LAT_WGS84", "LONG_WGS84"}.issubset(df.columns):
+            df = remove_invalid_coordinates(df)
+
         # Standardize column names
         df = df.rename(columns={
             "LAT_WGS84": "LATITUDE",
@@ -479,7 +487,7 @@ def main():
         
         *Sprint 2 Implementation: US-10 (Dashboard Layout), US-11 (Dynamic Charts), US-12 (Map Visualization)*
         
-        Data Source: Toronto Police Service | Last Updated: 2024
+        Data Source: Toronto Police Service Public Safety Data Portal (Major Crime Indicators)
         """
     )
 

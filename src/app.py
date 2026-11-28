@@ -123,11 +123,12 @@ def load_and_prepare_data() -> pd.DataFrame:
     """Load crime data with proper error handling."""
     try:
         # The CSV is not committed (see data/README.md); look in data/raw/
-        data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "raw")
+        data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
         possible_names = [
-            "Major_Crime_Indicators.csv",
-            "Toronto_Crime_Indicators.csv",
-            "Toronto_Crime_Indicators (1).csv",
+            "raw/Major_Crime_Indicators.csv",
+            "raw/Toronto_Crime_Indicators.csv",
+            "raw/Toronto_Crime_Indicators (1).csv",
+            "crime_slim.csv.gz",
         ]
 
         df = None

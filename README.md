@@ -17,6 +17,31 @@ An interactive Streamlit dashboard for exploring Toronto Police Service Major Cr
 - **Test-driven development:** tests were written before the code for each module (see the `RED` → `GREEN` → `REFACTOR` commits). The suite is in [`tests/`](tests/) and runs automatically on every push.
 - **Stack:** Python, pandas, Streamlit, Plotly, Folium, pytest, GitHub Actions.
 
+## Business question
+Which major offences are most common in Toronto, where do they occur,
+and how have they changed over time?
+
+## Key findings (2014–2025)
+Based on 456,467 offence records (397,978 unique events) after cleaning.
+
+1. **Assault is the largest category**, at 53% of records, followed by
+   Break and Enter (18%) and Auto Theft (17%).
+2. **Auto theft fell 41%** from its 2023 peak (12,410 records) to 7,267
+   in 2025, though 2025 was still about double 2014 (3,660).
+3. **Outside locations (27%) and apartments (24%)** were the most common
+   premise types.
+
+**Who could use this:** community safety planners, as a starting point
+for deciding which offence types and settings to examine further.
+
+*Source: Toronto Police Service Major Crime Indicators, extract with
+occurrences to March 2026. Counts reflect reported crime, by occurrence
+year, and are not population-adjusted. Later reports may change recent
+years.*
+
+*Counts include 33,247 rows that match another row except for ID.
+Removing them changes the auto theft decline from 41% to 43%.*
+
 ## Run it locally
 ```bash
 git clone https://github.com/Bogapriya/Toronto-Crime-Analytics.git

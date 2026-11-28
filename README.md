@@ -1,5 +1,7 @@
 # Toronto Crime Analytics
 
+**[Try the live dashboard](https://toronto-crime-analytics-gvjzykagavstgxmho5zm4u.streamlit.app)**
+
 An interactive Streamlit dashboard for exploring Toronto Police Service Major Crime Indicators (about 475,000 incidents from 2014 onward) by time, offence, premise type, neighbourhood and location. It was built by a five-person team using Agile sprints and test-driven development.
 
 ![Crime hotspot map](docs/images/Map_Hotspots.png)
